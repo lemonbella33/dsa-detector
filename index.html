@@ -78,12 +78,14 @@ td textarea{min-height:60px;line-height:1.5}
 .h-item{background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:11px 13px;margin-bottom:9px;transition:border-color .15s}
 .h-item:hover{border-color:#93c5fd}
 .h-item.active{border-color:#1e3a5f;background:#eff6ff}
+.h-name{font-size:13px;font-weight:700;color:#0f172a;margin-bottom:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .h-hla{font-size:12px;font-weight:600;color:#1e3a5f;margin-bottom:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .h-meta{font-size:11px;color:#64748b;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .h-dsa{background:#fee2e2;color:#dc2626;border-radius:10px;padding:1px 6px;font-size:10px;font-weight:700}
 .h-btns{display:flex;gap:5px;margin-top:7px}
 .h-btn{flex:1;padding:4px 8px;font-size:11px;font-weight:600;border-radius:5px;cursor:pointer;border:none;font-family:inherit}
 .h-btn-load{background:#1e3a5f;color:#fff}.h-btn-load:hover{background:#2d6a9f}
+.h-btn-label{background:#eff6ff;color:#1e3a5f;border:1px solid #bfdbfe}.h-btn-label:hover{background:#dbeafe}
 .h-btn-del{background:#fef2f2;color:#dc2626;border:1px solid #fecaca}.h-btn-del:hover{background:#fee2e2}
 .h-empty{text-align:center;color:#94a3b8;padding:36px 16px;font-size:13px}
 .pw-chg-section{border-top:1px solid #e2e8f0;padding:18px 22px;background:#f8fafc}
@@ -212,7 +214,7 @@ const USE_SB = SUPABASE_URL !== 'YOUR_SUPABASE_URL' && SUPABASE_ANON_KEY !== 'YO
 
 const T_SESS = 'dsa_sessions';
 const T_CFG  = 'dsa_config';
-let sessionId = null, saveTimer = null, histData = [];
+let sessionId = null, saveTimer = null, histData = [], currentLabel = '';
 
 const $   = id => document.getElementById(id);
 const esc = s  => String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
@@ -379,7 +381,7 @@ function runAnalysis(){
   });
   doSave();
 }
-function resetAll(){ ['hla-a','hla-b','hla-dr','hla-dq'].forEach(id=>$(id).value=''); $('tbody').innerHTML=''; initRows(3); sessionId=null; setStatus('—',''); }
+function resetAll(){ ['hla-a','hla-b','hla-dr','hla-dq'].forEach(id=>$(id).value=''); $('tbody').innerHTML=''; initRows(3); sessionId=null; currentLabel=''; setStatus('—',''); }
 
 /* ================================================================
    자동저장
@@ -390,7 +392,7 @@ function scheduleSave(){ clearTimeout(saveTimer); saveTimer=setTimeout(doSave,15
 function collectSession(){
   const rows=[];
   $('tbody').querySelectorAll('tr').forEach(tr=>{ rows.push({name:tr.querySelector('.r-name').value.trim(),pra:tr.querySelector('.r-pra').value.trim(),s:tr.dataset.s||'pending',d:tr.dataset.d||'[]'}); });
-  return { ...(sessionId?{id:sessionId}:{}), donor_hla_a:$('hla-a').value.trim(), donor_hla_b:$('hla-b').value.trim(), donor_hla_dr:$('hla-dr').value.trim(), donor_hla_dq:$('hla-dq').value.trim(), recipients:JSON.stringify(rows), saved_at:Date.now() };
+  return { ...(sessionId?{id:sessionId}:{}), ...(currentLabel?{label:currentLabel}:{}), donor_hla_a:$('hla-a').value.trim(), donor_hla_b:$('hla-b').value.trim(), donor_hla_dr:$('hla-dr').value.trim(), donor_hla_dq:$('hla-dq').value.trim(), recipients:JSON.stringify(rows), saved_at:Date.now() };
 }
 
 async function doSave(){
@@ -424,10 +426,12 @@ function renderHist(){
     const recs=safeJSON(s.recipients,[]); const dsaCnt=recs.filter(r=>r.s==='pos').length;
     const active=s.id===sessionId?' active':'';
     return `<div class="h-item${active}">
+      ${s.label?`<div class="h-name">${esc(s.label)}</div>`:''}
       <div class="h-hla">${esc(hlaLabel(s))}</div>
       <div class="h-meta"><span>${fmtTime(s.saved_at||s.created_at)}</span><span>수혜자 ${recs.length}명</span>${dsaCnt>0?`<span class="h-dsa">DSA ${dsaCnt}명</span>`:''}</div>
       <div class="h-btns">
         <button class="h-btn h-btn-load" onclick="loadSess('${esc(s.id)}')">불러오기</button>
+        <button class="h-btn h-btn-label" onclick="editLabel('${esc(s.id)}')">✏️ 이름</button>
         <button class="h-btn h-btn-del"  onclick="delSess('${esc(s.id)}')">삭제</button>
       </div></div>`;
   }).join('');
@@ -449,8 +453,20 @@ function restoreSess(s){
     if(r.s==='pos'){ ft.innerHTML='<span class="badge badge-pos">있음</span>'; rt.innerHTML=groupDSA(safeJSON(r.d,[])).map(l=>`<div class="dsa-line ${l.cls}">${esc(l.text)}</div>`).join(''); }
     else if(r.s==='neg'){ ft.innerHTML='<span class="badge badge-neg">없음</span>'; rt.innerHTML='<span class="badge badge-neg">DSA 없음</span>'; }
   }); }
-  sessionId=s.id; setStatus('✓ 불러옴 · '+fmtTime(s.saved_at||s.created_at),'saved');
+  sessionId=s.id; currentLabel=s.label||''; setStatus('✓ 불러옴 · '+fmtTime(s.saved_at||s.created_at),'saved');
   window.scrollTo({top:0,behavior:'smooth'});
+}
+async function editLabel(id){
+  const s=histData.find(h=>h.id===id); if(!s) return;
+  const nv=prompt('이 분석의 이름을 입력하세요 (비우면 이름 제거)',s.label||'');
+  if(nv===null) return;
+  const label=nv.trim();
+  try{
+    const saved=await DB.sessSave({id, label});
+    const merged={...s,...saved,label};
+    if(sessionId===id) currentLabel=label;
+    upsertHist(merged);
+  } catch(e){ alert('이름 저장 오류: '+e.message); }
 }
 async function delSess(id){
   if(!confirm('이 내역을 삭제하시겠습니까?')) return;
@@ -532,7 +548,7 @@ $('btn-analyze').addEventListener('click',runAnalysis);
 $('btn-add').addEventListener('click',()=>addRow());
 $('btn-export').addEventListener('click',exportCSV);
 $('btn-reset').addEventListener('click',()=>{ if(confirm('현재 내용을 모두 초기화하시겠습니까?')) resetAll(); });
-$('btn-new').addEventListener('click',()=>{ if(confirm('현재 내용을 저장하고 새 분석을 시작하시겠습니까?')) doSave().then(()=>{ sessionId=null; resetAll(); }); });
+$('btn-new').addEventListener('click',()=>{ if(confirm('현재 내용을 저장하고 새 분석을 시작하시겠습니까?')) doSave().then(()=>{ sessionId=null; currentLabel=''; resetAll(); }); });
 $('btn-history').addEventListener('click',openHist);
 $('btn-hp-close').addEventListener('click',closeHist);
 $('hist-overlay').addEventListener('click',closeHist);
