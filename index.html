@@ -36,9 +36,9 @@ body{font-family:'Inter',system-ui,-apple-system,'Segoe UI Emoji','Apple Color E
 .content{flex:1;padding:20px;max-width:1200px;margin:0 auto;width:100%}
 .card{background:#fff;border-radius:12px;padding:22px;margin-bottom:18px;box-shadow:0 2px 10px rgba(0,0,0,.06);border:1px solid #e2e8f0}
 .card-title{font-size:15px;font-weight:700;color:#1e3a5f;margin-bottom:14px}
-.hla-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.hla-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
 .hla-group label{display:block;font-size:11px;font-weight:600;color:#64748b;letter-spacing:.5px;margin-bottom:5px;text-transform:uppercase}
-.hla-group input{width:100%;padding:9px 11px;font-size:13px;border:2px solid #e2e8f0;border-radius:7px;outline:none;transition:border-color .2s;font-family:inherit}
+.hla-group input{width:100%;padding:9px 11px;font-size:13px;border:2px solid #e2e8f0;border-radius:7px;outline:none;transition:border-color .2s;font-family:inherit;text-overflow:ellipsis}
 .hla-group input:focus{border-color:#2d6a9f}
 .hla-hint{font-size:11px;color:#94a3b8;margin-top:10px}
 .hla-hint b{color:#475569}
@@ -102,7 +102,7 @@ td textarea{min-height:60px;line-height:1.5}
 #pw-chg-msg.err{color:#dc2626}
 footer{background:#fff;border-top:1px solid #e2e8f0;padding:12px 22px;text-align:center;font-size:11px;color:#94a3b8}
 @media(max-width:680px){
-  .hla-grid{grid-template-columns:repeat(2,1fr)}
+  .hla-grid{grid-template-columns:1fr}
   #hist-panel{width:100vw}
   .action-bar{flex-direction:column}
   .btn{width:100%;text-align:center}
@@ -153,6 +153,7 @@ footer{background:#fff;border-top:1px solid #e2e8f0;padding:12px 22px;text-align
       <div class="hla-grid">
         <div class="hla-group"><label>HLA-A</label><input id="hla-a" type="text" placeholder="예: 2, 24  또는  2/24"/></div>
         <div class="hla-group"><label>HLA-B</label><input id="hla-b" type="text" placeholder="예: 35, 51  또는  35/51"/></div>
+        <div class="hla-group"><label>HLA-C</label><input id="hla-c" type="text" placeholder="예: 1, 7  또는  1/7"/></div>
         <div class="hla-group"><label>HLA-DR</label><input id="hla-dr" type="text" placeholder="예: 4, 15  또는  4/15"/></div>
         <div class="hla-group"><label>HLA-DQ</label><input id="hla-dq" type="text" placeholder="예: 7, 8  또는  7/8"/></div>
       </div>
@@ -297,15 +298,17 @@ const DB = {
 /* ================================================================
    HLA 파싱 & DSA 탐지
 ================================================================ */
+/* HLA-C 표기 통일: Cw7 → C7 (Cw 표기와 C 표기가 달라 탐지가 누락되는 것을 방지) */
+function normAllele(s){ return s.replace(/^CW(?=\d)/,'C'); }
 function parseHLATyping(input,locus){
   if(!input?.trim()) return [];
   return input.split(/[,\/]/).map(s=>s.trim()).filter(Boolean).map(p=>{
     const u=p.toUpperCase().replace(/[^A-Z0-9]/g,'');
-    return u ? (u.startsWith(locus.toUpperCase())?u:locus.toUpperCase()+u) : null;
+    return u ? normAllele(u.startsWith(locus.toUpperCase())?u:locus.toUpperCase()+u) : null;
   }).filter(Boolean);
 }
 function getDonorHLA(){
-  return [...parseHLATyping($('hla-a').value,'A'),...parseHLATyping($('hla-b').value,'B'),...parseHLATyping($('hla-dr').value,'DR'),...parseHLATyping($('hla-dq').value,'DQ')];
+  return [...parseHLATyping($('hla-a').value,'A'),...parseHLATyping($('hla-b').value,'B'),...parseHLATyping($('hla-c').value,'C'),...parseHLATyping($('hla-dr').value,'DR'),...parseHLATyping($('hla-dq').value,'DQ')];
 }
 function parsePRAWithStrength(praString){
   if(!praString) return [];
@@ -322,7 +325,7 @@ function parsePRAWithStrength(praString){
 function parseAlleles(str,strength,results){
   if(!str) return;
   str.split(/[,\/]/).map(s=>s.trim()).filter(Boolean).forEach(a=>{
-    const n=a.toUpperCase().replace(/[^A-Z0-9]/g,''); if(n) results.push({allele:n,strength});
+    const n=normAllele(a.toUpperCase().replace(/[^A-Z0-9]/g,'')); if(n) results.push({allele:n,strength});
   });
 }
 function detectDSA(donorHLA,praString){
@@ -363,7 +366,7 @@ function initRows(n){ for(let i=0;i<n;i++) addRow(); }
 
 function runAnalysis(){
   const donor=getDonorHLA();
-  if(!donor.length){ alert('Donor HLA Typing을 입력해 주세요.\n\n입력 방법:\n• A칸: 2, 24  (숫자만)\n• A칸: A2, A24  (접두사 포함)\n\nHLA-A, B, DR, DQ 중 하나 이상 입력해야 합니다.'); return; }
+  if(!donor.length){ alert('Donor HLA Typing을 입력해 주세요.\n\n입력 방법:\n• A칸: 2, 24  (숫자만)\n• A칸: A2, A24  (접두사 포함)\n\nHLA-A, B, C, DR, DQ 중 하나 이상 입력해야 합니다.'); return; }
   $('tbody').querySelectorAll('tr').forEach(tr=>{
     const pra=tr.querySelector('.r-pra').value.trim();
     const flagTd=tr.querySelector('.col-flag'), resTd=tr.querySelector('.col-result');
@@ -381,24 +384,24 @@ function runAnalysis(){
   });
   doSave();
 }
-function resetAll(){ ['hla-a','hla-b','hla-dr','hla-dq'].forEach(id=>$(id).value=''); $('tbody').innerHTML=''; initRows(3); sessionId=null; currentLabel=''; setStatus('—',''); }
+function resetAll(){ ['hla-a','hla-b','hla-c','hla-dr','hla-dq'].forEach(id=>$(id).value=''); $('tbody').innerHTML=''; initRows(3); sessionId=null; currentLabel=''; setStatus('—',''); }
 
 /* ================================================================
    자동저장
 ================================================================ */
 function scheduleSave(){ clearTimeout(saveTimer); saveTimer=setTimeout(doSave,1500); }
-['hla-a','hla-b','hla-dr','hla-dq'].forEach(id=>$(id).addEventListener('input',scheduleSave));
+['hla-a','hla-b','hla-c','hla-dr','hla-dq'].forEach(id=>$(id).addEventListener('input',scheduleSave));
 
 function collectSession(){
   const rows=[];
   $('tbody').querySelectorAll('tr').forEach(tr=>{ rows.push({name:tr.querySelector('.r-name').value.trim(),pra:tr.querySelector('.r-pra').value.trim(),s:tr.dataset.s||'pending',d:tr.dataset.d||'[]'}); });
-  return { ...(sessionId?{id:sessionId}:{}), ...(currentLabel?{label:currentLabel}:{}), donor_hla_a:$('hla-a').value.trim(), donor_hla_b:$('hla-b').value.trim(), donor_hla_dr:$('hla-dr').value.trim(), donor_hla_dq:$('hla-dq').value.trim(), recipients:JSON.stringify(rows), saved_at:Date.now() };
+  return { ...(sessionId?{id:sessionId}:{}), ...(currentLabel?{label:currentLabel}:{}), donor_hla_a:$('hla-a').value.trim(), donor_hla_b:$('hla-b').value.trim(), donor_hla_c:$('hla-c').value.trim(), donor_hla_dr:$('hla-dr').value.trim(), donor_hla_dq:$('hla-dq').value.trim(), recipients:JSON.stringify(rows), saved_at:Date.now() };
 }
 
 async function doSave(){
   const data=collectSession();
   const recs=safeJSON(data.recipients,[]);
-  if(!data.donor_hla_a&&!data.donor_hla_b&&!data.donor_hla_dr&&!data.donor_hla_dq&&!recs.some(r=>r.name||r.pra)) return;
+  if(!data.donor_hla_a&&!data.donor_hla_b&&!data.donor_hla_c&&!data.donor_hla_dr&&!data.donor_hla_dq&&!recs.some(r=>r.name||r.pra)) return;
   setStatus('저장 중…','saving');
   try {
     const saved=await DB.sessSave(data);
@@ -417,7 +420,7 @@ async function loadHist(){
   catch(e){ showHistErr('불러오기 실패: '+e.message); }
 }
 function showHistErr(msg){ $('hist-list').innerHTML=`<p class="h-empty">${esc(msg)}</p>`; }
-function hlaLabel(s){ const p=[]; if(s.donor_hla_a)p.push('A:'+s.donor_hla_a); if(s.donor_hla_b)p.push('B:'+s.donor_hla_b); if(s.donor_hla_dr)p.push('DR:'+s.donor_hla_dr); if(s.donor_hla_dq)p.push('DQ:'+s.donor_hla_dq); return p.join(' | ')||'(HLA 미입력)'; }
+function hlaLabel(s){ const p=[]; if(s.donor_hla_a)p.push('A:'+s.donor_hla_a); if(s.donor_hla_b)p.push('B:'+s.donor_hla_b); if(s.donor_hla_c)p.push('C:'+s.donor_hla_c); if(s.donor_hla_dr)p.push('DR:'+s.donor_hla_dr); if(s.donor_hla_dq)p.push('DQ:'+s.donor_hla_dq); return p.join(' | ')||'(HLA 미입력)'; }
 
 function renderHist(){
   const el=$('hist-list');
@@ -443,8 +446,8 @@ async function loadSess(id){
   catch(e){ alert('불러오기 오류: '+e.message); }
 }
 function restoreSess(s){
-  $('hla-a').value=$('hla-b').value=$('hla-dr').value=$('hla-dq').value='';
-  $('hla-a').value=s.donor_hla_a||''; $('hla-b').value=s.donor_hla_b||''; $('hla-dr').value=s.donor_hla_dr||''; $('hla-dq').value=s.donor_hla_dq||'';
+  $('hla-a').value=$('hla-b').value=$('hla-c').value=$('hla-dr').value=$('hla-dq').value='';
+  $('hla-a').value=s.donor_hla_a||''; $('hla-b').value=s.donor_hla_b||''; $('hla-c').value=s.donor_hla_c||''; $('hla-dr').value=s.donor_hla_dr||''; $('hla-dq').value=s.donor_hla_dq||'';
   $('tbody').innerHTML='';
   const recs=safeJSON(s.recipients,[]);
   if(!recs.length){ initRows(3); }
@@ -495,7 +498,7 @@ function exportCSV(){
   const now=new Date();
   const ymd=`${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}`;
   const hm=`${String(now.getHours()).padStart(2,'0')}${String(now.getMinutes()).padStart(2,'0')}`;
-  const meta=[[`저장일시: ${now.toLocaleString('ko-KR')}`],[`Donor  A:${$('hla-a').value||'—'}  B:${$('hla-b').value||'—'}  DR:${$('hla-dr').value||'—'}  DQ:${$('hla-dq').value||'—'}`],[]];
+  const meta=[[`저장일시: ${now.toLocaleString('ko-KR')}`],[`Donor  A:${$('hla-a').value||'—'}  B:${$('hla-b').value||'—'}  C:${$('hla-c').value||'—'}  DR:${$('hla-dr').value||'—'}  DQ:${$('hla-dq').value||'—'}`],[]];
   const csv='\uFEFF'+ [...meta,...rows].map(r=>r.map(c=>`"${String(c||'').replace(/"/g,'""')}"`).join(',')).join('\n');
   const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8;'})); a.download=`DSA_Result_${ymd}_${hm}.csv`;
   document.body.appendChild(a); a.click(); document.body.removeChild(a);
