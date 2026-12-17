@@ -20,6 +20,8 @@ body{font-family:'Inter',system-ui,-apple-system,'Segoe UI Emoji','Apple Color E
 .pw-err{color:#ef4444;font-size:12px;margin-top:8px;min-height:18px}
 .btn-enter{margin-top:16px;width:100%;padding:12px;background:#1e3a5f;color:#fff;border:none;border-radius:8px;font-size:15px;font-weight:600;cursor:pointer;transition:background .2s;font-family:inherit}
 .btn-enter:hover{background:#2d6a9f}
+.pw-box input[type="email"]{letter-spacing:normal;margin-bottom:10px}
+#pw-form{display:none}
 #cfg-banner{display:none;background:#fef3c7;border:1px solid #f59e0b;border-radius:10px;padding:14px 18px;margin:16px 20px;font-size:13px;color:#92400e;line-height:1.6}
 #cfg-banner b{color:#78350f}
 #cfg-banner code{background:#fde68a;padding:1px 5px;border-radius:3px;font-size:12px}
@@ -91,6 +93,9 @@ td textarea{min-height:60px;line-height:1.5}
 .pw-chg-section{border-top:1px solid #e2e8f0;padding:18px 22px;background:#f8fafc}
 .pw-chg-toggle{display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px;color:#64748b;background:none;border:none;font-family:inherit;padding:0}
 .pw-chg-toggle:hover{color:#1e3a5f}
+.pw-chg-bar{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.btn-logout{padding:6px 14px;font-size:13px;color:#475569;background:#fff;border:1.5px solid #cbd5e1;border-radius:7px;cursor:pointer;font-family:inherit}
+.btn-logout:hover{color:#1e3a5f;border-color:#2d6a9f}
 .pw-chg-body{display:none}
 .pw-chg-fields{display:flex;flex-direction:column;gap:7px;margin-top:12px}
 .pw-chg-fields input{padding:8px 11px;font-size:13px;border:1.5px solid #e2e8f0;border-radius:7px;outline:none;font-family:inherit;transition:border-color .2s}
@@ -115,10 +120,13 @@ footer{background:#fff;border-top:1px solid #e2e8f0;padding:12px 22px;text-align
   <div class="pw-box">
     <div class="pw-icon">🔒</div>
     <h2>DSA Detector</h2>
-    <p>비밀번호를 입력하세요</p>
-    <input id="pw-input" type="password" placeholder="비밀번호"/>
-    <div id="pw-err" class="pw-err"></div>
-    <button class="btn-enter" id="pw-btn">입장</button>
+    <p id="pw-status">세션 확인 중…</p>
+    <div id="pw-form">
+      <input id="pw-email" type="email" placeholder="이메일" autocomplete="username"/>
+      <input id="pw-input" type="password" placeholder="비밀번호" autocomplete="current-password"/>
+      <div id="pw-err" class="pw-err"></div>
+      <button class="btn-enter" id="pw-btn">로그인</button>
+    </div>
   </div>
 </div>
 
@@ -187,7 +195,10 @@ footer{background:#fff;border-top:1px solid #e2e8f0;padding:12px 22px;text-align
   </main>
 
   <div class="pw-chg-section">
-    <button class="pw-chg-toggle" id="pw-chg-toggle">🔑 비밀번호 변경 <span id="pw-arrow">▼</span></button>
+    <div class="pw-chg-bar">
+      <button class="pw-chg-toggle" id="pw-chg-toggle">🔑 비밀번호 변경 <span id="pw-arrow">▼</span></button>
+      <button class="btn-logout" id="btn-logout">로그아웃</button>
+    </div>
     <div class="pw-chg-body" id="pw-chg-body">
       <div class="pw-chg-fields">
         <input id="pw-cur" type="password" placeholder="현재 비밀번호"/>
@@ -202,6 +213,7 @@ footer{background:#fff;border-top:1px solid #e2e8f0;padding:12px 22px;text-align
   <footer>⚕ DSA Detector — 임상 의사결정 보조 도구입니다. 최종 판단은 전문의에게 확인하십시오.</footer>
 </div>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js" integrity="sha384-A97u3Qnt9GZHURO9YJZRe7VQgGUeFzcv6I1oIGnUTxQrCxnpQMwR0/G8F2zt9abZ" crossorigin="anonymous"></script>
 <script>
 /* ================================================================
    ★★★ 설정 — 여기 두 줄만 수정하세요 ★★★
@@ -213,8 +225,12 @@ const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBh
 /* 키 설정 여부 자동 감지 */
 const USE_SB = SUPABASE_URL !== 'YOUR_SUPABASE_URL' && SUPABASE_ANON_KEY !== 'YOUR_SUPABASE_ANON_KEY';
 
+/* 로그인(Supabase Auth) 클라이언트 — tlc+dsa와 동일한 방식 (이메일/비밀번호) */
+const sb = (USE_SB && window.supabase) ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
+const SESSION_TIMEOUT_MS = 14*24*60*60*1000;   // 2주 미사용 시 자동 로그아웃 (tlc+dsa와 동일)
+const LAST_KEY = 'dsaDetector.lastActivity';
+
 const T_SESS = 'dsa_sessions';
-const T_CFG  = 'dsa_config';
 let sessionId = null, saveTimer = null, histData = [], currentLabel = '';
 
 const $   = id => document.getElementById(id);
@@ -226,22 +242,26 @@ function fmtTime(ms){ if(!ms) return ''; const d=new Date(+ms),p=n=>String(n).pa
 /* ================================================================
    Supabase REST 헬퍼
 ================================================================ */
+/* 모든 요청은 로그인한 사용자의 토큰(access_token)으로 보냅니다. 로그인하지 않으면 DB가 거부합니다. */
 const SB = {
-  h(extra={}) {
-    return { 'Content-Type':'application/json', 'apikey':SUPABASE_ANON_KEY, 'Authorization':'Bearer '+SUPABASE_ANON_KEY, 'Prefer':'return=representation', ...extra };
+  async h(extra={}) {
+    const { data:{ session } } = await sb.auth.getSession();   // 만료 직전이면 자동 갱신
+    if(!session){ showGate('로그인이 만료되었습니다. 다시 로그인해 주세요.'); throw new Error('로그인이 필요합니다'); }
+    return { 'Content-Type':'application/json', 'apikey':SUPABASE_ANON_KEY, 'Authorization':'Bearer '+session.access_token, 'Prefer':'return=representation', ...extra };
   },
   async q(path, opts={}) {
-    const res = await fetch(SUPABASE_URL+'/rest/v1/'+path, { headers:this.h(), ...opts });
+    const { headers:extra, ...rest } = opts;
+    const res = await fetch(SUPABASE_URL+'/rest/v1/'+path, { ...rest, headers: await this.h(extra) });
+    if(res.status===401){ showGate('로그인이 만료되었습니다. 다시 로그인해 주세요.'); throw new Error('로그인이 필요합니다'); }
     if(!res.ok) throw new Error(await res.text());
     const txt = await res.text();
     return txt ? JSON.parse(txt) : null;
   },
-  async list(table, qs='')   { return this.q(`${table}?${qs}`, { headers:this.h({'Prefer':''}) }); },
+  async list(table, qs='')   { return this.q(`${table}?${qs}`, { headers:{'Prefer':''} }); },
   async get(table, id)       { const r=await this.list(table,`id=eq.${id}`); return r?.[0]||null; },
   async insert(table, data)  { const r=await this.q(table,{method:'POST',body:JSON.stringify(data)}); return Array.isArray(r)?r[0]:r; },
   async update(table, id, d) { const r=await this.q(`${table}?id=eq.${id}`,{method:'PATCH',body:JSON.stringify(d)}); return Array.isArray(r)?r[0]:r; },
-  async upsert(table, data)  { const r=await this.q(table,{method:'POST',headers:this.h({'Prefer':'return=representation,resolution=merge-duplicates'}),body:JSON.stringify(data)}); return Array.isArray(r)?r[0]:r; },
-  async del(table, id)       { await this.q(`${table}?id=eq.${id}`,{method:'DELETE',headers:this.h({'Prefer':''})}); },
+  async del(table, id)       { await this.q(`${table}?id=eq.${id}`,{method:'DELETE',headers:{'Prefer':''}}); },
 };
 
 /* ================================================================
@@ -257,8 +277,6 @@ const LS = {
     const row={...d,id:genId(),created_at:Date.now()}; const a=this.all(T_SESS); a.unshift(row); this.set(T_SESS,a); return row;
   },
   sessDel(id) { this.set(T_SESS,this.all(T_SESS).filter(r=>r.id!==id)); },
-  cfgGet(k)   { return this.all(T_CFG).find(r=>r.id===k)||null; },
-  cfgSet(k,v) { const a=this.all(T_CFG),i=a.findIndex(r=>r.id===k); if(i>=0)a[i].value=v;else a.push({id:k,value:v}); this.set(T_CFG,a); return {id:k,value:v}; },
 };
 
 /* ================================================================
@@ -280,18 +298,6 @@ const DB = {
   async sessDel(id) {
     if(USE_SB) return SB.del(T_SESS,id);
     return LS.sessDel(id);
-  },
-  async getPW() {
-    if(USE_SB){
-      const r=await SB.list(T_CFG,'id=eq.password');
-      if(r?.length) return r[0].value||'123';
-      await SB.insert(T_CFG,{id:'password',value:'123'}); return '123';
-    }
-    const r=LS.cfgGet('password'); return r?r.value:'123';
-  },
-  async setPW(v) {
-    if(USE_SB) return SB.upsert(T_CFG,{id:'password',value:v});
-    return LS.cfgSet('password',v);
   },
 };
 
@@ -505,34 +511,82 @@ function exportCSV(){
 }
 
 /* ================================================================
-   비밀번호
+   로그인 (Supabase Auth — 이메일/비밀번호, tlc+dsa와 동일한 방식)
 ================================================================ */
-async function tryLogin(){
-  const entered=$('pw-input').value.trim();
-  if(!entered){ showPwErr('비밀번호를 입력하세요'); return; }
-  try{
-    const stored=await DB.getPW();
-    if(entered===stored){
-      $('pw-gate').style.display='none'; $('app').style.display='flex';
-      if(!USE_SB) $('cfg-banner').style.display='block';
-      loadHist();
-    } else {
-      showPwErr('비밀번호가 틀렸습니다');
-      $('pw-input').classList.add('shake'); setTimeout(()=>$('pw-input').classList.remove('shake'),400);
-    }
-  } catch(e){ showPwErr('연결 오류: '+e.message); }
-}
-function showPwErr(msg){ $('pw-err').textContent=msg; setTimeout(()=>$('pw-err').textContent='',3000); }
+function lastGet(){ try{ return Number(localStorage.getItem(LAST_KEY)||0); }catch{ return 0; } }
+function lastSet(){ try{ localStorage.setItem(LAST_KEY,Date.now().toString()); }catch{} }
+function lastClear(){ try{ localStorage.removeItem(LAST_KEY); }catch{} }
 
+let pwErrTimer=null;
+function showPwErr(msg,keep){ clearTimeout(pwErrTimer); $('pw-err').textContent=msg; if(!keep) pwErrTimer=setTimeout(()=>$('pw-err').textContent='',4000); }
+
+/* 로그인 화면 표시 (앱 화면은 숨김 — 입력 중이던 내용은 그대로 유지되어 재로그인 후 이어서 저장됩니다) */
+function showGate(msg){
+  $('app').style.display='none'; closeHist();
+  $('pw-gate').style.display='flex';
+  $('pw-status').textContent='로그인이 필요합니다';
+  $('pw-form').style.display='block';
+  if(msg) showPwErr(msg,true);
+}
+function enterApp(){
+  $('pw-gate').style.display='none'; $('app').style.display='flex';
+  if(!USE_SB){ // 키 미설정(임시 모드)에서는 로그인 기능이 없으므로 관련 버튼 숨김
+    $('cfg-banner').style.display='block'; document.querySelector('.pw-chg-section').style.display='none';
+  }
+  loadHist();
+}
+async function initAuth(){
+  if(!USE_SB){ enterApp(); return; }
+  if(!sb){ showGate('로그인 모듈을 불러오지 못했습니다. 인터넷 연결(또는 사내망 차단 여부)을 확인한 뒤 새로고침하세요.'); return; }
+  try{
+    const { data:{ session } } = await sb.auth.getSession();
+    if(!session){ showGate(); return; }
+    const last=lastGet();
+    if(last && Date.now()-last > SESSION_TIMEOUT_MS){
+      await sb.auth.signOut(); lastClear();
+      showGate('일정 시간 사용이 없어 자동 로그아웃되었습니다. 다시 로그인해주세요.'); return;
+    }
+    lastSet(); enterApp();
+  } catch(e){ showGate('연결 오류: '+e.message); }
+}
+async function tryLogin(){
+  const email=$('pw-email').value.trim(), pw=$('pw-input').value;
+  if(!email||!pw){ showPwErr('이메일과 비밀번호를 입력하세요'); return; }
+  if(!sb){ showPwErr('로그인 모듈을 불러오지 못했습니다. 새로고침하세요.'); return; }
+  $('pw-btn').disabled=true;
+  try{
+    const { error } = await sb.auth.signInWithPassword({ email, password:pw });
+    if(error){
+      if(error.status===400||error.code==='invalid_credentials') showPwErr('이메일 또는 비밀번호가 올바르지 않습니다');
+      else showPwErr('로그인 오류: '+error.message);
+      $('pw-input').classList.add('shake'); setTimeout(()=>$('pw-input').classList.remove('shake'),400);
+      return;
+    }
+    $('pw-input').value=''; showPwErr('');
+    lastSet(); enterApp();
+  } catch(e){ showPwErr('연결 오류: '+e.message); }
+  finally{ $('pw-btn').disabled=false; }
+}
+async function logout(){
+  lastClear();
+  try{ await sb.auth.signOut(); }catch{}
+  location.reload();
+}
+
+/* 비밀번호 변경: 현재 비밀번호로 다시 로그인해 본인 확인 후 변경 */
 async function changePW(){
-  const cur=$('pw-cur').value.trim(), nw=$('pw-new').value.trim(), con=$('pw-con').value.trim();
+  const cur=$('pw-cur').value, nw=$('pw-new').value, con=$('pw-con').value;
   if(!cur||!nw||!con){ setPwMsg('모든 항목을 입력하세요','err'); return; }
-  if(nw.length<2){ setPwMsg('새 비밀번호는 2자 이상','err'); return; }
+  if(nw.length<8){ setPwMsg('새 비밀번호는 8자 이상','err'); return; }
   if(nw!==con){ setPwMsg('새 비밀번호가 일치하지 않습니다','err'); return; }
   try{
-    const stored=await DB.getPW();
-    if(cur!==stored){ setPwMsg('현재 비밀번호가 틀렸습니다','err'); return; }
-    await DB.setPW(nw);
+    const { data:{ session } } = await sb.auth.getSession();
+    const email=session?.user?.email;
+    if(!email){ showGate('로그인이 만료되었습니다. 다시 로그인해 주세요.'); return; }
+    const { error:e1 } = await sb.auth.signInWithPassword({ email, password:cur });
+    if(e1){ setPwMsg('현재 비밀번호가 틀렸습니다','err'); return; }
+    const { error:e2 } = await sb.auth.updateUser({ password:nw });
+    if(e2){ setPwMsg(e2.code==='same_password' ? '현재 비밀번호와 다른 비밀번호를 입력하세요' : '변경 실패: '+e2.message,'err'); return; }
     ['pw-cur','pw-new','pw-con'].forEach(id=>$(id).value='');
     setPwMsg('비밀번호가 변경되었습니다 ✅','ok');
   } catch(e){ setPwMsg('저장 실패: '+e.message,'err'); }
@@ -543,7 +597,9 @@ function setPwMsg(txt,cls){ $('pw-chg-msg').textContent=txt; $('pw-chg-msg').cla
    이벤트 바인딩
 ================================================================ */
 $('pw-btn').addEventListener('click',tryLogin);
-$('pw-input').addEventListener('keydown',e=>{ if(e.key==='Enter') tryLogin(); });
+['pw-email','pw-input'].forEach(id=>$(id).addEventListener('keydown',e=>{ if(e.key==='Enter') tryLogin(); }));
+$('btn-logout').addEventListener('click',logout);
+if(sb) sb.auth.onAuthStateChange(ev=>{ if(ev==='SIGNED_OUT' && $('app').style.display==='flex') location.reload(); });   // 다른 탭에서 로그아웃/세션 만료 시
 $('pw-chg-toggle').addEventListener('click',()=>{ const b=$('pw-chg-body'),open=b.style.display==='block'; b.style.display=open?'none':'block'; $('pw-arrow').textContent=open?'▼':'▲'; });
 $('btn-pw-save').addEventListener('click',changePW);
 ['pw-cur','pw-new','pw-con'].forEach(id=>$(id).addEventListener('keydown',e=>{ if(e.key==='Enter') changePW(); }));
@@ -558,6 +614,7 @@ $('hist-overlay').addEventListener('click',closeHist);
 setInterval(()=>{ if($('hist-panel').classList.contains('open')) loadHist(); },30000);
 
 initRows(3);
+initAuth();
 </script>
 </body>
 </html>
